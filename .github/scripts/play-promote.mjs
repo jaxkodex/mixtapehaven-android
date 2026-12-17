@@ -82,10 +82,12 @@ export function selectAlphaRelease(tracks, requestedVersionCode) {
 }
 
 export function productionReleaseName(alphaRelease, versionCodes) {
+  // Play caps release names at 50 characters. `production-` plus a 40-character
+  // commit SHA would be 51, so use `prod-` and keep the full SHA.
   if (typeof alphaRelease.name === 'string' && alphaRelease.name.startsWith('alpha-')) {
-    return `production-${alphaRelease.name.slice('alpha-'.length)}`;
+    return `prod-${alphaRelease.name.slice('alpha-'.length)}`;
   }
-  return `production-${versionCodes[0]}`;
+  return `prod-${versionCodes[0]}`;
 }
 
 export function buildProductionRelease(alphaRelease, versionCodes, { rolloutPercent, releaseNotes }) {

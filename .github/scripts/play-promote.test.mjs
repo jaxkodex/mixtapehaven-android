@@ -60,7 +60,7 @@ test('selects the latest completed alpha release or a requested code', () => {
 
 test('builds full and staged production releases with the alpha commit name', () => {
   assert.deepEqual(buildProductionRelease(completedAlpha, ['42'], { rolloutPercent: 100 }), {
-    name: 'production-abc123',
+    name: 'prod-abc123',
     versionCodes: ['42'],
     status: 'completed',
   });
@@ -70,13 +70,24 @@ test('builds full and staged production releases with the alpha commit name', ()
       releaseNotes: 'Fixes playback',
     }),
     {
-      name: 'production-abc123',
+      name: 'prod-abc123',
       versionCodes: ['42'],
       status: 'inProgress',
       userFraction: 0.1,
       releaseNotes: [{ language: 'en-US', text: 'Fixes playback' }],
     }
   );
+});
+
+test('keeps production release names within the 50-character Play limit', () => {
+  const sha = 'c50e9faddab305c1d23de44852a3b5a76f704f34';
+  const release = buildProductionRelease(
+    { name: `alpha-${sha}`, versionCodes: ['42'], status: 'completed' },
+    ['42'],
+    { rolloutPercent: 100 }
+  );
+  assert.ok(release.name.length <= 50);
+  assert.equal(release.name, `prod-${sha}`);
 });
 
 test('plans new promotions, idempotent repeats, and staged rollout changes', () => {
@@ -97,7 +108,7 @@ test('plans new promotions, idempotent repeats, and staged rollout changes', () 
   const staged = planPromotion(
     tracksWith([completedAlpha], [
       {
-        name: 'production-abc123',
+        name: 'prod-abc123',
         versionCodes: ['42'],
         status: 'inProgress',
         userFraction: 0.1,
@@ -113,7 +124,7 @@ test('plans new promotions, idempotent repeats, and staged rollout changes', () 
   const completeStaged = planPromotion(
     tracksWith([completedAlpha], [
       {
-        name: 'production-abc123',
+        name: 'prod-abc123',
         versionCodes: ['42'],
         status: 'inProgress',
         userFraction: 0.5,
@@ -173,14 +184,14 @@ test('promotes a bundle, commits, and does not delete the committed edit', async
   const update = calls.find(({ method }) => method === 'PUT');
   assert.deepEqual(update.body, {
     track: 'production',
-    releases: [{ name: 'production-abc123', versionCodes: ['42'], status: 'completed' }],
+    releases: [{ name: 'prod-abc123', versionCodes: ['42'], status: 'completed' }],
   });
 });
 
 test('updates a staged rollout and deletes uncommitted edits on failure', async () => {
   const staged = playRequest({
     tracks: tracksWith([completedAlpha], [
-      { name: 'production-abc123', versionCodes: ['42'], status: 'inProgress', userFraction: 0.1 },
+      { name: 'prod-abc123', versionCodes: ['42'], status: 'inProgress', userFraction: 0.1 },
     ]),
     bundles: { bundles: [{ versionCode: 42 }] },
   });
@@ -193,7 +204,7 @@ test('updates a staged rollout and deletes uncommitted edits on failure', async 
   assert.equal(result.rolloutPercent, 50);
   const update = staged.calls.find(({ method }) => method === 'PUT');
   assert.deepEqual(update.body.releases[0], {
-    name: 'production-abc123',
+    name: 'prod-abc123',
     versionCodes: ['42'],
     status: 'inProgress',
     userFraction: 0.5,

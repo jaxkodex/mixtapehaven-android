@@ -183,7 +183,8 @@ Before the first run:
    initial app artifact to have been uploaded through the console.
 2. Enable the Google Play Android Developer API in a Google Cloud project and create a service
    account. Invite that service account in Play Console and grant it access to this app with
-   permission to release to testing tracks.
+   permission to release to testing tracks and, once approved for production, production
+   releases.
 3. Create a JSON key for the service account and add its full contents as the GitHub Actions
    repository secret `PLAY_SERVICE_ACCOUNT_JSON`. Keep the key out of the repository.
 4. Configure the four `RELEASE_*` signing secrets described above. The workflow verifies the
@@ -192,19 +193,56 @@ Before the first run:
 The workflow reads the current Play bundles, APKs, and tracks and picks a version code greater
 than all of them and the source version. It passes that code only to the Play build; ordinary
 and tagged builds retain the literal source version used by F-Droid. Play version codes cannot
-be reused, so any future Play production upload must use a suitable unused code higher than
-the versions it needs to update, or promote an existing bundle. If distributing a later F-Droid
-build as an update to an alpha installation, its code and signing certificate must also be
-compatible with that installation. Play's edit API reports current artifacts; if an older,
+be reused, so promote an existing alpha bundle with the production workflow below rather than
+uploading a tagged/F-Droid build. If distributing a later F-Droid build as an update to an
+alpha installation, its code and signing certificate must also be compatible with that
+installation. Play's edit API reports current artifacts; if an older,
 no-longer-current upload has already used the selected code, set the repository variable
 `PLAY_VERSION_CODE_FLOOR` to the highest previously used code and rerun the workflow.
 
-Alpha uploads are serialized to avoid conflicting Play edits. A run checks that its commit is
-still the tip of `main` both before building and immediately before uploading. A push after the
+Play edits are serialized across the alpha and production workflows to avoid conflicting
+edits. A run checks that its commit is still the tip of `main` both before building and
+immediately before uploading. A push after the
 final check can still result in a separate release; the wait batches close-together changes but
 does not enforce a fixed release schedule. Play Console changes or other upload tools can also
 invalidate an edit. If a run fails, check the Actions log and rerun the latest commit after
 fixing the problem. Older commits are skipped rather than published as newer alpha versions.
+
+## Google Play production releases
+
+The `Google Play production` workflow promotes an existing completed `alpha` bundle. It does
+not build, sign, or upload a new artifact: the version code, upload, and signing certificate
+testers already ran are exactly what reaches production.
+
+Before the first promotion:
+
+1. Grant the Play service account permission to release to the production track as well as
+   testing tracks.
+2. In **Settings → Environments**, create an environment named `production`, add required
+   reviewers, and restrict deployment branches to `main`. The workflow job targets this
+   environment, so publication waits for a reviewer. It also requires typing `promote` into
+   the dispatch form.
+
+To promote:
+
+1. Run **Actions → Google Play production → Run workflow** on `main`.
+2. Leave `version_code` blank to promote the newest completed alpha release, or enter a
+   specific Play version code that is currently on the completed alpha track. The workflow
+   refuses codes that are not completed alpha bundles or are already in production.
+3. Choose `rollout_percent` (1–100, default 100). A value below 100 starts or expands a staged
+   rollout; rerun with a higher percentage or 100 to complete it. The workflow refuses to
+   decrease a rollout already in progress.
+4. Optionally set `release_notes` for Play's en-US "What's new".
+
+The workflow checks the alpha track, verifies the version code is an uploaded bundle, updates
+the production track, and commits the Play edit. It is safe to rerun: a fully released version
+is reported as already complete without changing Play. Play review, managed publishing, or
+account requirements can still delay availability. It reuses `PLAY_SERVICE_ACCOUNT_JSON`; no
+signing secrets are needed because nothing is built.
+
+Play bundles use the synthetic version code chosen by the alpha workflow, not the literal
+`versionCode` in `app/build.gradle.kts` used by tagged/F-Droid releases. Promote from `alpha`
+so production stays compatible with Play's version-code history.
 
 ## Cutting a release
 

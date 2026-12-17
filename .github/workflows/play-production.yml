@@ -1,0 +1,116 @@
+name: Google Play production
+
+# Promotes an already-uploaded, completed alpha bundle to the production track. Unlike the
+# alpha workflow this never rebuilds or re-signs anything: Play keeps the same version code
+# and upload, so the artifact going to production is the exact one testers already ran.
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Play version code on the completed alpha track; blank promotes the latest'
+        required: false
+        default: ''
+        type: string
+      rollout_percent:
+        description: 'Production rollout percentage, 1-100 (below 100 starts a staged rollout)'
+        required: false
+        default: '100'
+        type: string
+      release_notes:
+        description: 'Optional en-US Play release notes ("What''s new")'
+        required: false
+        default: ''
+        type: string
+      confirm:
+        description: 'Type "promote" to confirm publication to production'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Configure this environment in GitHub with required reviewers and a main-only deployment
+    # branch rule. The confirm input is a second guard if that protection is ever removed.
+    environment:
+      name: production
+    # alpha and production both open Play edits; serialize them so they cannot collide.
+    concurrency:
+      group: google-play
+      queue: max
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Check dispatch confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM" != "promote" ]; then
+            echo "::error::Set the confirm input to 'promote' to publish to production."
+            exit 1
+          fi
+
+      - name: Test Play release scripts
+        run: |
+          bash .github/scripts/check-play-head.test.sh
+          node --test .github/scripts/play-version.test.mjs .github/scripts/play-promote.test.mjs
+
+      - name: Configure Play credentials
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set; see README.md > Google Play production releases."
+            exit 1
+          fi
+          credentials="$RUNNER_TEMP/play-service-account.json"
+          umask 077
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$credentials"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$credentials" >> "$GITHUB_ENV"
+
+      - name: Promote to Google Play production
+        id: promote
+        env:
+          PROMOTE_VERSION_CODE: ${{ inputs.version_code }}
+          PROMOTE_ROLLOUT_PERCENT: ${{ inputs.rollout_percent }}
+          PROMOTE_RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          PLAY_ACCESS_TOKEN=$(gcloud auth application-default print-access-token \
+            --scopes=https://www.googleapis.com/auth/androidpublisher)
+          echo "::add-mask::$PLAY_ACCESS_TOKEN"
+          export PLAY_ACCESS_TOKEN
+          node .github/scripts/play-promote.mjs
+
+      - name: Summarize promotion
+        env:
+          ACTION: ${{ steps.promote.outputs.action }}
+          VERSION_CODES: ${{ steps.promote.outputs.version_codes }}
+          RELEASE_NAME: ${{ steps.promote.outputs.release_name }}
+          STATUS: ${{ steps.promote.outputs.status }}
+          ROLLOUT_PERCENT: ${{ steps.promote.outputs.rollout_percent }}
+        run: |
+          {
+            echo "### Google Play production promotion: $ACTION"
+            echo
+            echo "- Version code(s): \`$VERSION_CODES\`"
+            echo "- Release name: \`$RELEASE_NAME\`"
+            echo "- Status: \`$STATUS\`"
+            echo "- Rollout: \`$ROLLOUT_PERCENT%\`"
+            echo
+            echo "Play review, managed publishing, or account requirements can still delay"
+            echo "availability. If this started a staged rollout, re-run with a higher percentage"
+            echo "or 100 to expand/complete it."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/play-service-account.json"

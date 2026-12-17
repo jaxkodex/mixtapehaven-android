@@ -27,9 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # Never cancel an upload in progress. Play edits, version selection, and uploads
-    # must be serialized; stale queued runs are skipped by the checks below.
+    # must be serialized across alpha and production; stale queued runs are skipped by
+    # the checks below.
     concurrency:
-      group: google-play-alpha
+      group: google-play
       queue: max
 
     steps:
@@ -44,7 +45,7 @@ jobs:
         if: steps.initial_head.outputs.current == 'true'
         run: |
           bash .github/scripts/check-play-head.test.sh
-          node --test .github/scripts/play-version.test.mjs
+          node --test .github/scripts/play-version.test.mjs .github/scripts/play-promote.test.mjs
 
       - name: Configure Play credentials
         if: steps.initial_head.outputs.current == 'true'
